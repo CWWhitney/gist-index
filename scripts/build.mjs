@@ -2,7 +2,8 @@
 import { writeFile, mkdir } from "node:fs/promises";
 
 const USER = process.env.GIST_USER || "CWWhitney";
-const TOKEN = process.env.GITHUB_TOKEN;
+// Public gists need no token; set GIST_TOKEN only if rate limits become a problem.
+const TOKEN = process.env.GIST_TOKEN;
 
 async function fetchAll() {
   const gists = [];

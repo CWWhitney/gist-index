@@ -26,7 +26,6 @@ jobs:
           node-version: 20
       - run: node scripts/build.mjs
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GIST_USER: ${{ github.repository_owner }}
       - uses: actions/upload-pages-artifact@v3
         with:
