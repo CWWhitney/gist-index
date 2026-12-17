@@ -2,24 +2,43 @@
 import { writeFile, mkdir } from "node:fs/promises";
 
 const USER = process.env.GIST_USER || "CWWhitney";
-// Public gists need no token; set GIST_TOKEN only if rate limits become a problem.
-const TOKEN = process.env.GIST_TOKEN;
+// Public gists need no token, but the shared runner IPs hit the anonymous rate
+// limit. Use a token when one is given, and fall back to anonymous if it is refused.
+const TOKEN = process.env.GIST_TOKEN || process.env.GITHUB_TOKEN;
+
+async function get(url, useToken) {
+  const res = await fetch(url, {
+    headers: {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "gist-index",
+      ...(useToken && TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}),
+    },
+  });
+  return res;
+}
+
+async function fetchPage(url) {
+  let useToken = true;
+  for (let attempt = 1; ; attempt++) {
+    const res = await get(url, useToken);
+    if (res.ok) return res.json();
+    const body = await res.text();
+    // A token that cannot read user gists: retry anonymously.
+    if (useToken && TOKEN && [401, 403, 404].includes(res.status) && !/rate limit/i.test(body)) {
+      useToken = false;
+      continue;
+    }
+    if (attempt >= 4) throw new Error(`GitHub API ${res.status}: ${body}`);
+    await new Promise((r) => setTimeout(r, attempt * 15000));
+  }
+}
 
 async function fetchAll() {
   const gists = [];
   for (let page = 1; ; page++) {
-    const res = await fetch(
-      `https://api.github.com/users/${USER}/gists?per_page=100&page=${page}`,
-      {
-        headers: {
-          Accept: "application/vnd.github+json",
-          "User-Agent": "gist-index",
-          ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}),
-        },
-      }
+    const batch = await fetchPage(
+      `https://api.github.com/users/${USER}/gists?per_page=100&page=${page}`
     );
-    if (!res.ok) throw new Error(`GitHub API ${res.status}: ${await res.text()}`);
-    const batch = await res.json();
     gists.push(...batch);
     if (batch.length < 100) break;
   }
